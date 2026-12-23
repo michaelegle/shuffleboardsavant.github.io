@@ -1,0 +1,11 @@
+{
+  "updated": "2026-12-02T17:50:00-06:00",
+  "records": [
+    {"field": "Highest Scoring Game", "holder": "Andy vs Michael", "value": 67, "date": "2026-12-02"},
+    {"field": "Highest Margin of Victory", "holder": "Josh", "value": 12, "date": "2026-12-02"},
+    {"field": "Most Bonkers", "holder": "Michael", "value": 4, "date": "2026-12-02"},
+    {"field": "Most Stoners", "holder": "Josh", "value": 5, "date": "2026-12-02"},
+    {"field": "Highest Net Points Toss", "holder": "Christina", "value": 15, "date": "2026-12-02"},
+    {"field": "Lowest Net Points Toss", "holder": "Kyle", "value": -10, "date": "2026-12-02"}
+  ]
+}

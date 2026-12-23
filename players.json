@@ -1,0 +1,9 @@
+{
+  "updated": "2026-12-02T17:50:00-06:00",
+  "players": [
+    {"player_id": 1, "player_name": "Michael Egle", "player_home_state": "WI", "player_home_country": "USA", "created_at": "2026-12-04", "bio": ""},
+    {"player_id": 2, "player_name": "Andy Knuppel", "player_home_state": "WI", "player_home_country": "USA", "created_at": "2026-12-04", "bio": "Andy Knuppel is a founding member of the Committee Shuffleboard League. He loves fajitas, dirty shirleys, and almost every team in the Big Ten Conference."},
+    {"player_id": 3, "player_name": "Josh Ratze", "player_home_state": "WI", "player_home_country": "USA", "created_at": "2026-12-04", "bio": "A Bizzy boy, Josh Ratze was a founding member of the Committee Shuffleboard League. Josh loves coffee, listening to music on his record player, and watching Dancing With the Stars."},
+    {"player_id": 4, "player_name": "Christina Rothstein", "player_home_state": "MN", "player_home_country": "USA", "created_at": "2026-12-04", "bio": "The Committee Shuffleboard League's biggest diva. Christina is a founding member of the league. When she's not playing shuffleboard (which is very often), she's reading, ragebaiting Michael, helping kids talk, or tending to her sourdough starter that she despises."}
+  ]
+}

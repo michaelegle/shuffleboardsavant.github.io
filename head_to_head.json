@@ -1,0 +1,12 @@
+{
+  "updated": "2026-12-02T17:50:00-06:00",
+  "players": [
+    {"player_id_1": 1, "player_id_2": 2, "all_time_games": 10, "player_1_all_time_wins": 7, "player_2_all_time_wins": 3, "season_games": 3, "player_1_season_wins": 2, "player_2_season_wins": 1},
+    {"player_id_1": 1, "player_id_2": 3, "all_time_games": 10, "player_1_all_time_wins": 7, "player_2_all_time_wins": 3, "season_games": 3, "player_1_season_wins": 2, "player_2_season_wins": 1},
+    {"player_id_1": 1, "player_id_2": 4, "all_time_games": 10, "player_1_all_time_wins": 7, "player_2_all_time_wins": 3, "season_games": 3, "player_1_season_wins": 2, "player_2_season_wins": 1},
+    {"player_id_1": 2, "player_id_2": 3, "all_time_games": 10, "player_1_all_time_wins": 7, "player_2_all_time_wins": 3, "season_games": 3, "player_1_season_wins": 2, "player_2_season_wins": 1},
+    {"player_id_1": 2, "player_id_2": 4, "all_time_games": 10, "player_1_all_time_wins": 7, "player_2_all_time_wins": 3, "season_games": 3, "player_1_season_wins": 2, "player_2_season_wins": 1},
+    {"player_id_1": 3, "player_id_2": 4, "all_time_games": 10, "player_1_all_time_wins": 7, "player_2_all_time_wins": 3, "season_games": 3, "player_1_season_wins": 2, "player_2_season_wins": 1}
+  ]
+}
+

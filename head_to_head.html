@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Shuffleboard Savant - Head to Head</title>
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    /* page-specific layout only; shared look comes from styles.css */
+    .pickers { display: flex; gap: 1rem; flex-wrap: wrap; justify-content: center; margin: 1rem 0; }
+    .pickers label { display: flex; flex-direction: column; gap: 0.25rem; font-weight: 600; }
+    .pickers select { padding: 0.4rem; min-width: 14rem; }
+    #series-summary { font-size: 1.25rem; font-weight: 600; text-align: center; margin: 1.25rem 0; }
+    #status { text-align: center; }
+
+    .matchup { display: grid; grid-template-columns: 1fr 1.3fr 1fr; gap: 1.5rem; align-items: start; }
+    .matchup section { min-width: 0; overflow-x: auto; }   /* keeps a wide table from stretching the page */
+    .matchup h3 { text-align: center; margin-top: 0; }
+    .matchup table { width: 100%; }
+    .matchup[hidden] { display: none; }   /* display:grid above would otherwise override the hidden attribute */
+    @media (max-width: 800px) { .matchup { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div id="site-header"></div>
+
+  <main>
+    <h2>Head to Head</h2>
+
+    <div class="pickers">
+      <label>Player 1
+        <select id="player-a"><option value="">Choose a player...</option></select>
+      </label>
+      <label>Player 2
+        <select id="player-b"><option value="">Choose a player...</option></select>
+      </label>
+    </div>
+
+    <p id="status">Loading...</p>
+    <p id="series-summary" aria-live="polite"></p>
+
+    <div id="matchup" class="matchup" hidden>
+      <section>
+        <h3 id="name-a"></h3>
+        <table>
+          <thead><tr><th>Stat</th><th>Value</th></tr></thead>
+          <tbody id="stats-a"></tbody>
+        </table>
+      </section>
+
+      <section>
+        <h3>Recent games</h3>
+        <table>
+          <thead><tr><th>Date</th><th>Winner</th><th>Score</th></tr></thead>
+          <tbody id="games-body"></tbody>
+        </table>
+      </section>
+
+      <section>
+        <h3 id="name-b"></h3>
+        <table>
+          <thead><tr><th>Stat</th><th>Value</th></tr></thead>
+          <tbody id="stats-b"></tbody>
+        </table>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    const RECENT_LIMIT = 10;                       // most recent meetings to show
+    const HIDDEN_KEYS = new Set(["player_id", "player_name", "name"]);  // never shown as stats
+    // Friendly labels. Any stat not listed is still shown, with its key prettified
+    // (p1_perc -> "P1 %"), so new stats in advanced_leaderboard.json appear automatically.
+    // Add entries here for the abbreviations (wh_perc, f_perc, st_perc...) once you decide what to call them.
+    const STAT_LABELS = {
+      games: "Games",
+      tosses: "Tosses",
+      net_points_per_shot: "Net Points per Shot",
+      score_perc: "Score %",
+    };
+
+    const selA = document.getElementById("player-a");
+    const selB = document.getElementById("player-b");
+    const nameById = new Map();   // "1" -> "Michael Egle"
+    const statsById = new Map();   // "1" -> row from advanced_leaderboard.json (if rows carry a player_id)
+    const statsByName = new Map(); // "michael" -> row (fallback while rows only carry a first name)
+    let matchups = [];            // from head_to_head.json
+    let games = [];               // from recent_games.json
+
+    async function fetchJson(url) {
+      const res = await fetch(url, { cache: "no-cache" });
+      if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+      return res.json();
+    }
+
+    // "2026-12-04" -> local date (avoids the off-by-one-day shift of new Date("2026-12-04"))
+    function fmtDate(s) {
+      if (!s) return "";
+      const [y, m, d] = s.slice(0, 10).split("-").map(Number);
+      return new Date(y, m - 1, d).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+    }
+
+    function prettyLabel(key) {
+      if (STAT_LABELS[key]) return STAT_LABELS[key];
+      const label = key.replace(/_perc$/, "").replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+      return key.endsWith("_perc") ? label + " %" : label;
+    }
+
+    function fmtValue(key, v) {
+      if (v === null || v === undefined) return "\u2013";
+      if (typeof v === "number" && key.endsWith("_perc")) return (v * 100).toFixed(1) + "%";  // 0.8 -> 80.0%
+      if (typeof v === "number" && !Number.isInteger(v)) return v.toFixed(2);
+      return String(v);
+    }
+
+    function nameOf(id) { return nameById.get(String(id)) || "Unknown"; }
+
+    // Find a player's advanced stats. Best: rows have player_id. Fallback: match the row's "name"
+    // to the full name, or to the first name when exactly one player has that first name.
+    function statsFor(id) {
+      if (statsById.has(id)) return statsById.get(id);
+      const full = nameOf(id).toLowerCase();
+      if (statsByName.has(full)) return statsByName.get(full);
+      const first = full.split(" ")[0];
+      const sameFirst = [...nameById.values()].filter(n => n.toLowerCase().split(" ")[0] === first);
+      return sameFirst.length === 1 ? statsByName.get(first) : undefined;
+    }
+
+    function addRow(tbody, cells) {
+      const tr = document.createElement("tr");
+      for (const text of cells) {
+        const td = document.createElement("td");
+        td.textContent = text;            // textContent avoids HTML injection from names
+        tr.appendChild(td);
+      }
+      tbody.appendChild(tr);
+    }
+
+    // Disable each dropdown's option for whoever is picked in the other one
+    function refreshDisabled() {
+      for (const [sel, other] of [[selA, selB], [selB, selA]]) {
+        for (const opt of sel.options) {
+          opt.disabled = opt.value !== "" && opt.value === other.value;
+        }
+      }
+    }
+
+    function syncUrl(a, b) {
+      try {
+        const qs = new URLSearchParams();
+        if (a) qs.set("a", a);
+        if (b) qs.set("b", b);
+        history.replaceState(null, "", qs.toString() ? "?" + qs : location.pathname);
+      } catch (e) { /* ignore, e.g. opened from a file:// URL */ }
+    }
+
+    // head_to_head.json lists each pair once, in either order, so check both
+    function findSeries(a, b) {
+      for (const m of matchups) {
+        const p1 = String(m.player_id_1), p2 = String(m.player_id_2);
+        if (p1 === a && p2 === b) return { winsA: m.player_1_all_time_wins, winsB: m.player_2_all_time_wins };
+        if (p1 === b && p2 === a) return { winsA: m.player_2_all_time_wins, winsB: m.player_1_all_time_wins };
+      }
+      return null;
+    }
+
+    function seriesText(a, b) {
+      const s = findSeries(a, b);
+      const nameA = nameOf(a), nameB = nameOf(b);
+      if (!s || s.winsA + s.winsB === 0) return `${nameA} and ${nameB} haven't played each other yet.`;
+      if (s.winsA === s.winsB) return `${nameA} and ${nameB} are tied ${s.winsA}-${s.winsB} in the all time series.`;
+      return s.winsA > s.winsB
+        ? `${nameA} leads the all time series ${s.winsA}-${s.winsB}`
+        : `${nameB} leads the all time series ${s.winsB}-${s.winsA}`;
+    }
+
+    function fillStats(tbodyId, titleId, id) {
+      document.getElementById(titleId).textContent = nameOf(id);
+      const tbody = document.getElementById(tbodyId);
+      tbody.replaceChildren();
+      const row = statsFor(id);
+      const entries = row ? Object.entries(row).filter(([k]) => !HIDDEN_KEYS.has(k)) : [];
+      if (!entries.length) { addRow(tbody, ["No advanced stats yet", ""]); return; }
+      for (const [key, value] of entries) addRow(tbody, [prettyLabel(key), fmtValue(key, value)]);
+    }
+
+    function fillGames(a, b) {
+      const tbody = document.getElementById("games-body");
+      tbody.replaceChildren();
+      const between = games
+        .filter(g => {
+          const ga = String(g.player_a_id), gb = String(g.player_b_id);
+          return (ga === a && gb === b) || (ga === b && gb === a);
+        })
+        .sort((x, y) => String(y.date || "").localeCompare(String(x.date || "")) || (y.game_id || 0) - (x.game_id || 0))
+        .slice(0, RECENT_LIMIT);
+
+      if (!between.length) { addRow(tbody, ["", "No games yet", ""]); return; }
+      for (const g of between) {
+        const aWon = g.score_a > g.score_b;
+        const tie = g.score_a === g.score_b;
+        const winnerId = aWon ? g.player_a_id : g.player_b_id;
+        const hi = Math.max(g.score_a, g.score_b), lo = Math.min(g.score_a, g.score_b);
+        addRow(tbody, [fmtDate(g.date), tie ? "Tie" : nameOf(winnerId), `${hi}\u2013${lo}`]);
+      }
+    }
+
+    function render() {
+      refreshDisabled();
+      const a = selA.value, b = selB.value;
+      syncUrl(a, b);
+
+      const summary = document.getElementById("series-summary");
+      const matchup = document.getElementById("matchup");
+      if (!a || !b) {
+        summary.textContent = "Pick two players to compare.";
+        matchup.hidden = true;
+        return;
+      }
+      if (a === b) {                      // only reachable from a hand-edited URL
+        summary.textContent = "Choose two different players.";
+        matchup.hidden = true;
+        return;
+      }
+      summary.textContent = seriesText(a, b);
+      fillStats("stats-a", "name-a", a);
+      fillStats("stats-b", "name-b", b);
+      fillGames(a, b);
+      matchup.hidden = false;
+    }
+
+    async function init() {
+      const status = document.getElementById("status");
+      try {
+        // Required: fills the dropdowns
+        const pl = await fetchJson("players.json");
+
+        const sorted = [...pl.players].sort((x, y) => x.player_name.localeCompare(y.player_name));
+        for (const p of sorted) {
+          nameById.set(String(p.player_id), p.player_name);
+          for (const sel of [selA, selB]) {
+            const opt = document.createElement("option");
+            opt.value = p.player_id;
+            opt.textContent = p.player_name;
+            sel.appendChild(opt);
+          }
+        }
+
+        // Optional: if one of these is missing, that part of the page is just empty (see the console)
+        const optionalJson = async (url, fallback) => {
+          try { return await fetchJson(url); }
+          catch (e) { console.warn(e.message); return fallback; }
+        };
+        const [adv, h2h, recent] = await Promise.all([
+          optionalJson("advanced_leaderboard.json", { players: [] }),
+          optionalJson("head_to_head.json", { players: [] }),
+          optionalJson("recent_games.json", { games: [] }),
+        ]);
+        for (const r of adv.players) {
+          if (r.player_id !== undefined) statsById.set(String(r.player_id), r);
+          if (r.name) statsByName.set(r.name.trim().toLowerCase(), r);
+        }
+        matchups = h2h.players;
+        games = recent.games;
+
+        // Allow a link like head_to_head.html?a=1&b=2
+        const qs = new URLSearchParams(location.search);
+        if (nameById.has(qs.get("a"))) selA.value = qs.get("a");
+        if (nameById.has(qs.get("b"))) selB.value = qs.get("b");
+
+        selA.addEventListener("change", render);
+        selB.addEventListener("change", render);
+        status.hidden = true;
+        render();
+      } catch (err) {
+        status.textContent = "Could not load head-to-head data.";
+        console.error(err);
+      }
+    }
+    init();
+  </script>
+
+  <div id="site-footer"></div>
+  <script src="include.js"></script>
+</body>
+</html>

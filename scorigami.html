@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Scorigami - Shuffleboard Stats</title>
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    #summary, #status { color: #555; font-size: 0.95rem; }
+
+    .grid-wrap { overflow-x: auto; padding-bottom: 1rem; }
+    #grid { display: grid; gap: 2px; width: max-content; margin: 0 auto; }
+
+    .axis { display: flex; align-items: center; justify-content: center;
+            font-size: 0.8rem; font-weight: bold; color: #555; }
+    .axis-title { font-size: 0.85rem; color: #555; text-align: center; margin: 0.5rem 0; }
+
+    .tile { width: 34px; height: 34px; display: flex; align-items: center; justify-content: center;
+            font-size: 0.8rem; border-radius: 3px; box-sizing: border-box; cursor: default;
+            background: #f0f0f0; color: #bbb; }
+    .tile.seen { background: rgba(31, 90, 160, var(--a)); color: #1a1a1a; font-weight: bold; }
+    .tile.seen.dark { color: #fff; }
+    .tile:hover, .tile:focus { outline: 2px solid #1f5aa0; outline-offset: 1px; }
+
+    .legend { display: flex; gap: 1rem; align-items: center; font-size: 0.85rem; color: #555; margin-top: 0.5rem; justify-content: center; }
+    .swatch { width: 14px; height: 14px; border-radius: 3px; display: inline-block; vertical-align: middle; margin-right: 0.3rem; }
+
+    #tip { position: fixed; z-index: 10; display: none; pointer-events: none;
+           background: #222; color: #fff; padding: 0.6rem 0.8rem; border-radius: 6px;
+           font-size: 0.85rem; line-height: 1.4; max-width: 280px; box-shadow: 0 2px 8px rgba(0,0,0,0.3); }
+           #tip .score { font-size: 1rem; font-weight: bold; }
+           #tip .dim { color: #bbb; }
+
+           
+           </style>
+           
+</head>
+<body>
+  <div id="site-header"></div>
+  <h2>Scorigami</h2>
+  <p>Inspired by the NFL Scorigami. Every final score that has happened in league history.</p>
+  <p id="summary"></p>
+  <p id="status">Loading...</p>
+  <div class="axis-title">Columns: winning score &rarr; &nbsp;&middot;&nbsp; Rows: losing score &darr;</div>
+  <div class="grid-wrap"><div id="grid"></div></div>
+
+  <div class="legend">
+    <span><span class="swatch" style="background:#f0f0f0"></span>Never happened</span>
+    <span><span class="swatch" style="background:rgba(31,90,160,0.35)"></span>Happened once</span>
+    <span><span class="swatch" style="background:rgba(31,90,160,1)"></span>Most often</span>
+  </div>
+
+  <div id="tip" role="tooltip"></div>
+
+  <script>
+    // The grid is at least this big (winning scores 1..MIN_SIZE). It grows if a higher score is ever recorded.
+    const MIN_SIZE = 36;
+
+    const tip = document.getElementById("tip");
+    let cells = new Map(); // "win-lose" -> entry from scorigami.json
+
+    // "2026-12-04" -> local date without the off-by-one-day timezone shift of new Date("2026-12-04")
+    function fmtDate(s) {
+      if (!s) return "date unknown";
+      const [y, m, d] = s.slice(0, 10).split("-").map(Number);
+      return new Date(y, m - 1, d).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+    }
+
+    function line(parent, label, ref, win, lose) {
+      const div = document.createElement("div");
+      const dim = document.createElement("span");
+      dim.className = "dim";
+      dim.textContent = label + " ";
+      div.appendChild(dim);
+      // textContent keeps player names from being interpreted as HTML
+      div.appendChild(document.createTextNode(
+        `${fmtDate(ref.date)}: ${ref.winner} def. ${ref.loser}`));
+      parent.appendChild(div);
+    }
+
+    function fillTip(win, lose) {
+      tip.replaceChildren();
+      const title = document.createElement("div");
+      title.className = "score";
+      title.textContent = `${win} – ${lose}`;
+      tip.appendChild(title);
+
+      const e = cells.get(`${win}-${lose}`);
+      const info = document.createElement("div");
+      if (!e) {
+        info.textContent = "Never happened";
+        tip.appendChild(info);
+        return;
+      }
+      info.textContent = e.count === 1 ? "Happened 1 time" : `Happened ${e.count} times`;
+      tip.appendChild(info);
+      if (e.count === 1) {
+        line(tip, "Only time:", e.first, win, lose);
+      } else {
+        line(tip, "First:", e.first, win, lose);
+        line(tip, "Last:", e.last, win, lose);
+      }
+    }
+
+    function placeTip(x, y) {
+      tip.style.display = "block";
+      const pad = 12;
+      let left = x + pad, top = y + pad;
+      const r = tip.getBoundingClientRect();
+      if (left + r.width > window.innerWidth - 4) left = x - r.width - pad;   // flip left near the right edge
+      if (top + r.height > window.innerHeight - 4) top = y - r.height - pad;  // flip up near the bottom
+      tip.style.left = Math.max(4, left) + "px";
+      tip.style.top = Math.max(4, top) + "px";
+    }
+
+    function hideTip() { tip.style.display = "none"; }
+
+    function makeTile(win, lose, maxCount) {
+      const tile = document.createElement("div");
+      tile.className = "tile";
+      tile.tabIndex = 0; // keyboard focus shows the tooltip too
+      const e = cells.get(`${win}-${lose}`);
+      if (e) {
+        const t = maxCount > 1 ? (e.count - 1) / (maxCount - 1) : 0;
+        tile.classList.add("seen");
+        if (t > 0.5) tile.classList.add("dark");
+        tile.style.setProperty("--a", (0.35 + 0.65 * t).toFixed(2));
+        tile.textContent = e.count;
+      }
+      tile.setAttribute("aria-label",
+        e ? `${win} to ${lose}: happened ${e.count} time${e.count === 1 ? "" : "s"}` : `${win} to ${lose}: never happened`);
+
+      const show = (x, y) => { fillTip(win, lose); placeTip(x, y); };
+      tile.addEventListener("mouseenter", ev => show(ev.clientX, ev.clientY));
+      tile.addEventListener("mousemove", ev => placeTip(ev.clientX, ev.clientY));
+      tile.addEventListener("mouseleave", hideTip);
+      tile.addEventListener("click", ev => show(ev.clientX, ev.clientY)); // tap on phones
+      tile.addEventListener("focus", () => {
+        const r = tile.getBoundingClientRect();
+        show(r.right, r.bottom);
+      });
+      tile.addEventListener("blur", hideTip);
+      return tile;
+    }
+
+    function buildGrid(scores) {
+      cells = new Map(scores.map(s => [`${s.winning_score}-${s.losing_score}`, s]));
+      const maxCount = scores.reduce((m, s) => Math.max(m, s.count), 0);
+      const maxWin = scores.reduce((m, s) => Math.max(m, s.winning_score), MIN_SIZE);
+      const N = maxWin;
+
+      const grid = document.getElementById("grid");
+      grid.replaceChildren();
+      grid.style.gridTemplateColumns = `auto repeat(${N}, 34px)`;
+
+      // Header row: winning scores 1..N across the top
+      grid.appendChild(document.createElement("div"));
+      for (let w = 1; w <= N; w++) {
+        const h = document.createElement("div");
+        h.className = "axis";
+        h.textContent = w;
+        grid.appendChild(h);
+      }
+      // One row per losing score 0..N-1. A tile exists only where losing < winning.
+      for (let l = 0; l < N; l++) {
+        const rowHead = document.createElement("div");
+        rowHead.className = "axis";
+        rowHead.textContent = l;
+        rowHead.style.paddingRight = "0.4rem";
+        grid.appendChild(rowHead);
+        for (let w = 1; w <= N; w++) {
+          grid.appendChild(l < w ? makeTile(w, l, maxCount) : document.createElement("div"));
+        }
+      }
+
+      // const possible = (N * (N + 1)) / 2;
+      // const games = scores.reduce((sum, s) => sum + s.count, 0);
+      // document.getElementById("summary").textContent =
+      //  `${scores.length} of ${possible} possible scores have happened, across ${games} game${games === 1 ? "" : "s"}.`;
+    }
+
+    async function init() {
+      const status = document.getElementById("status");
+      try {
+        const res = await fetch("scorigami.json", { cache: "no-cache" });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        buildGrid(data.scores);
+        status.textContent = data.updated ? "Last updated: " + new Date(data.updated).toLocaleString() : "";
+      } catch (err) {
+        status.textContent = "Could not load scorigami data.";
+        console.error(err);
+      }
+    }
+    // Hide a tap-opened tooltip when tapping outside the grid
+    document.addEventListener("click", ev => { if (!ev.target.closest(".tile")) hideTip(); });
+    init();
+  </script>
+  <div id="site-footer"></div>
+  <script src="include.js"></script>
+</body>
+</html>

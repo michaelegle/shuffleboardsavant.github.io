@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Shuffleboard Savant - Leaderboard</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="site-header"></div>
+  <header>
+    <!-- <p>Welcome to Shuffleboard Savant, your home to all things happening in the Committee Shuffleboard League in Minneapolis, MN.</p> -->
+    <label for>Player:</label>
+  <select id="player-select">
+    <option value="">Choose a player...</option>
+  </select>
+
+<script>
+  async function loadPlayers() {
+    const res = await fetch("players.json", { cache: "no-cache" });
+    const data = await res.json();
+    const select = document.getElementById("player-select");
+
+    for (const p of data.players) {          // the list is inside "players"
+      const opt = document.createElement("option");
+      opt.value = p.player_id;
+      opt.textContent = p.player_name;       // you could add the state: `${p.player_name} (${p.player_home_state})`
+      select.appendChild(opt);
+    }
+  }
+
+  document.getElementById("player-select").addEventListener("change", (e) => {
+    if (e.target.value) {
+      window.location.href = "player.html?id=" + encodeURIComponent(e.target.value);
+    }
+  });
+
+  loadPlayers();
+</script>
+
+</header>
+  
+<div id="site-footer"></div>
+<script src="include.js"></script>
+</body>
+</html>

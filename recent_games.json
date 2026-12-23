@@ -1,0 +1,9 @@
+{"games": 
+[
+    {"game_id": 101, "date": "2026-11-21", "player_a_id": 1, "player_b_id": 2, "score_a": 15, "score_b": 3},
+    {"game_id": 102, "date": "2026-11-21", "player_a_id": 1, "player_b_id": 3, "score_a": 12, "score_b": 3},
+    {"game_id": 103, "date": "2026-11-21", "player_a_id": 3, "player_b_id": 2, "score_a": 15, "score_b": 12},
+    {"game_id": 104, "date": "2026-11-21", "player_a_id": 1, "player_b_id": 2, "score_a": 7, "score_b": 3},
+    {"game_id": 105, "date": "2026-11-21", "player_a_id": 2, "player_b_id": 3, "score_a": 9, "score_b": 12},
+    {"game_id": 106, "date": "2026-11-21", "player_a_id": 3, "player_b_id": 1, "score_a": 10, "score_b": 13}
+    ]}

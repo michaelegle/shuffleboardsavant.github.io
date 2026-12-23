@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Shuffleboard Savant - League Records</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="site-header"></div>
+  <main>
+    <h2>League Records</h2>
+    <input id="search" type="search" placeholder="Search records or holders..." aria-label="Search records">
+    <p id="status">Loading...</p>
+    <div class="table-wrap">
+      <table id="board">
+        <thead><tr id="head-row"></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </main>
+
+  <script>
+    // key = field in records.json; label = column header
+    const COLUMNS = [
+      { key: "field",  label: "Record" },
+      { key: "holder", label: "Record Holder" },
+      { key: "value",  label: "Value" },
+      { key: "date",   label: "Date of Record" },
+    ];
+
+    let rows = [];
+    let sortKey = null;  // null = keep the order from records.json
+    let sortDir = 1;     // 1 ascending, -1 descending
+
+    // "2026-12-04" -> local date, avoiding the off-by-one-day timezone shift of new Date("2026-12-04")
+    function fmtDate(s) {
+      if (!s) return "";
+      const [y, m, d] = s.slice(0, 10).split("-").map(Number);
+      return new Date(y, m - 1, d).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+    }
+
+    function fmt(key, v) {
+      if (v === null || v === undefined) return "";
+      if (key === "date") return fmtDate(v);
+      return String(v);
+    }
+
+    function render() {
+      const q = document.getElementById("search").value.trim().toLowerCase();
+      const shown = rows.filter(r => `${r.field} ${r.holder}`.toLowerCase().includes(q));
+
+      if (sortKey) {
+        shown.sort((a, b) => {
+          const x = a[sortKey] ?? "", y = b[sortKey] ?? "";
+          const c = (typeof x === "number" && typeof y === "number")
+            ? x - y
+            : String(x).localeCompare(String(y), undefined, { numeric: true });
+          return c * sortDir;
+        });
+      }
+
+      const tbody = document.querySelector("#board tbody");
+      tbody.replaceChildren();
+      for (const r of shown) {
+        const tr = document.createElement("tr");
+        for (const col of COLUMNS) {
+          const td = document.createElement("td");
+          td.textContent = fmt(col.key, r[col.key]); // textContent avoids HTML injection
+          tr.appendChild(td);
+        }
+        tbody.appendChild(tr);
+      }
+      document.querySelectorAll("#head-row th").forEach(th => {
+        th.classList.remove("sorted-asc", "sorted-desc");
+        if (th.dataset.key === sortKey) th.classList.add(sortDir === 1 ? "sorted-asc" : "sorted-desc");
+      });
+    }
+
+    function buildHeader() {
+      const tr = document.getElementById("head-row");
+      for (const col of COLUMNS) {
+        const th = document.createElement("th");
+        th.textContent = col.label;
+        th.dataset.key = col.key;
+        th.addEventListener("click", () => {
+          if (sortKey === col.key) sortDir *= -1;
+          else { sortKey = col.key; sortDir = (col.key === "date" || col.key === "value") ? -1 : 1; }
+          render();
+        });
+        tr.appendChild(th);
+      }
+    }
+
+    async function init() {
+      buildHeader();
+      document.getElementById("search").addEventListener("input", render);
+      const status = document.getElementById("status");
+      try {
+        const res = await fetch("records.json", { cache: "no-cache" });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        rows = data.records;
+        status.textContent = data.updated ? "Last updated: " + new Date(data.updated).toLocaleString() : "";
+        render();
+      } catch (err) {
+        status.textContent = "Could not load records data.";
+        console.error(err);
+      }
+    }
+    init();
+  </script>
+
+  <div id="site-footer"></div>
+  <script src="include.js"></script>
+</body>
+</html>

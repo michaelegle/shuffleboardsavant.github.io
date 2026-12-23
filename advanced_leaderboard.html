@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Shuffleboard Savant - Leaderboard</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <!-- <p>Welcome to Shuffleboard Savant, your home to all things happening in the Committee Shuffleboard League in Minneapolis, MN.</p> -->
+    <div id="site-header"></div>
+  <h2>Advanced Leaderboard</h2>
+  <input id="search" type="search" placeholder="Search players..." aria-label="Search players">
+  <p id="status">Loading...</p>
+  <div class="table-wrap">
+    <table id="board">
+      <thead><tr id="head-row"></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <script>
+    // key = field used for sorting; label = column header
+    const COLUMNS = [
+      { key: "name",   label: "Player" },
+      { key: "games", label: "Games"},
+      { key: "tosses", label: "Tosses"},
+      { key: "net_points_per_shot", label: "Net Pts/Shot"},
+      { key: "score_perc", label: "Score%"},
+      { key: "p1_perc",   label: "1P%" },
+      { key: "p2_perc", label: "2P%" },
+      { key: "p3_perc", label: "3P%" },
+      { key: "wh_perc",  label: "Wh%" },
+      { key: "f_perc",     label: "F%" },
+      { key: "b_perc",     label: "B%" },
+      { key: "st_perc",   label: "St%" },
+      { key: "wembo_perc",   label: "Wembo%" },
+    ];
+
+    let rows = [];
+    let sortKey = "net_points_per_shot";
+    let sortDir = -1; // 1 ascending, -1 descending
+
+    function prepare(players) {
+      const list = players.map(p => ({
+        name: p.name,
+        games: p.games,
+        tosses: p.tosses,
+        net_points_per_shot: p.net_points_per_shot,
+        score_perc: p.score_perc,
+        p1_perc: p.p1_perc,
+        p2_perc: p.p2_perc,
+        p3_perc: p.p3_perc,
+        wh_perc: p.wh_perc,
+        f_perc: p.f_perc,
+        b_perc: p.b_perc,
+        st_perc: p.st_perc,
+        wembo_perc: p.wembo_perc,
+      }));
+      // Default standing order: win %, then wins, then point differential
+      list.sort((a, b) => b.winPct - a.winPct || b.wins - a.wins || b.diff - a.diff);
+      list.forEach((r, i) => (r.rank = i + 1));
+      return list;
+    }
+
+    function fmt(key, v) {
+      if (key === "winPct") return v.toFixed(3).replace(/^0/, "");
+      if (key === "diff") return v > 0 ? "+" + v : String(v);
+      return String(v);
+    }
+
+    function render() {
+      const q = document.getElementById("search").value.trim().toLowerCase();
+      const shown = rows
+        .filter(r => r.name.toLowerCase().includes(q))
+        .sort((a, b) => {
+          const x = a[sortKey], y = b[sortKey];
+          const c = typeof x === "string" ? x.localeCompare(y) : x - y;
+          return c * sortDir;
+        });
+
+      const tbody = document.querySelector("#board tbody");
+      tbody.replaceChildren();
+      for (const r of shown) {
+        const tr = document.createElement("tr");
+        for (const col of COLUMNS) {
+          const td = document.createElement("td");
+          td.textContent = fmt(col.key, r[col.key]); // textContent avoids HTML injection
+          tr.appendChild(td);
+        }
+        tbody.appendChild(tr);
+      }
+      document.querySelectorAll("#head-row th").forEach(th => {
+        th.classList.remove("sorted-asc", "sorted-desc");
+        if (th.dataset.key === sortKey) th.classList.add(sortDir === 1 ? "sorted-asc" : "sorted-desc");
+      });
+    }
+
+    function buildHeader() {
+      const tr = document.getElementById("head-row");
+      for (const col of COLUMNS) {
+        const th = document.createElement("th");
+        th.textContent = col.label;
+        th.dataset.key = col.key;
+        th.addEventListener("click", () => {
+          if (sortKey === col.key) sortDir *= -1;
+          else { sortKey = col.key; sortDir = col.key === "name" || col.key === "rank" ? 1 : -1; }
+          render();
+        });
+        tr.appendChild(th);
+      }
+    }
+
+    async function init() {
+      buildHeader();
+      document.getElementById("search").addEventListener("input", render);
+      const status = document.getElementById("status");
+      try {
+        const res = await fetch("advanced_leaderboard.json", { cache: "no-cache" });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        rows = prepare(data.players);
+        status.textContent = data.updated ? "Last updated: " + new Date(data.updated).toLocaleString() : "";
+        render();
+      } catch (err) {
+        status.textContent = "Could not load leaderboard data.";
+        console.error(err);
+      }
+    }
+    init();
+  </script>
+
+</header>
+
+<div id="site-footer"></div>
+<script src="include.js"></script>
+</body>
+</html>
