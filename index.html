@@ -5,14 +5,143 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Shuffleboard Savant</title>
   <link rel="stylesheet" href="styles.css">
+  <style>
+    [hidden] { display: none !important; }
+    .table-wrap { overflow-x: auto; }
+    .more-link { margin: 0.5rem 0 0; text-align: right; font-size: 0.9rem; }
+  </style>
 </head>
 <body>
-  <header>
-    <!-- <p>Welcome to Shuffleboard Savant, your home to all things happening in the Committee Shuffleboard League in Minneapolis, MN.</p> -->
-    <div id="site-header"></div>
-</header>
+  <div id="site-header"></div>
 
-<div id="site-footer"></div>
-<script src="include.js"></script>
+  <main>
+    <section>
+      <h2>Top 5 Eligible Players</h2>
+      <p id="top-status" hidden></p>
+      <div class="table-wrap">
+        <table id="top-table" hidden>
+          <thead><tr><th>#</th><th>Player</th><th>W</th><th>L</th><th>Win %</th><th>Diff</th></tr></thead>
+          <tbody id="top-body"></tbody>
+        </table>
+      </div>
+      <p class="more-link"><a href="leaderboard.html">Full leaderboard &rarr;</a></p>
+    </section>
+
+    <section>
+      <h2>Recent Games</h2>
+      <p id="recent-status" hidden></p>
+      <div class="table-wrap">
+        <table id="recent-table" hidden>
+          <thead><tr><th>Date</th><th>Winner</th><th>Score</th><th>Loser</th></tr></thead>
+          <tbody id="recent-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <div id="site-footer"></div>
+  <script src="include.js"></script>
+  <script>
+    const TOP_N = 5;       // players in the top table
+    const RECENT_N = 10;   // games in the recent games table
+
+    async function fetchJson(url) {
+      const res = await fetch(url, { cache: "no-cache" });
+      if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+      return res.json();
+    }
+
+    function addRow(tbody, cells) {
+      const tr = document.createElement("tr");
+      for (const text of cells) {
+        const td = document.createElement("td");
+        td.textContent = text;            // textContent avoids HTML injection from names
+        tr.appendChild(td);
+      }
+      tbody.appendChild(tr);
+    }
+
+    // Show a message in place of a table (empty or failed)
+    function showMessage(statusId, tableId, text) {
+      const status = document.getElementById(statusId);
+      status.textContent = text;
+      status.hidden = false;
+      document.getElementById(tableId).hidden = true;
+    }
+
+    // "2026-12-04" -> local date (avoids the off-by-one-day shift of new Date("2026-12-04"))
+    function fmtDate(s) {
+      if (!s) return "";
+      const [y, m, d] = String(s).slice(0, 10).split("-").map(Number);
+      return new Date(y, m - 1, d).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+    }
+
+    // ---------- Top eligible players ----------
+    async function loadTop() {
+      try {
+        const data = await fetchJson("leaderboard.json");
+        const rows = data.players
+          .filter(p => p.eligible === true)
+          .map(p => ({
+            name: p.name,
+            wins: p.wins,
+            losses: p.losses,
+            winPct: p.games ? p.wins / p.games : 0,
+            diff: p.points_for - p.points_against,
+          }))
+          // Same ranking as the leaderboard page: win %, then wins, then point differential
+          .sort((a, b) => b.winPct - a.winPct || b.wins - a.wins || b.diff - a.diff)
+          .slice(0, TOP_N);
+
+        if (!rows.length) { showMessage("top-status", "top-table", "No eligible players yet."); return; }
+
+        const tbody = document.getElementById("top-body");
+        rows.forEach((r, i) => addRow(tbody, [
+          i + 1,
+          r.name,
+          r.wins,
+          r.losses,
+          r.winPct.toFixed(3).replace(/^0/, ""),      // .667
+          r.diff > 0 ? "+" + r.diff : String(r.diff),
+        ]));
+        document.getElementById("top-table").hidden = false;
+      } catch (err) {
+        showMessage("top-status", "top-table", "Could not load the leaderboard.");
+        console.error(err);
+      }
+    }
+
+    // ---------- Recent games ----------
+    async function loadRecent() {
+      try {
+        // recent_games.json only has player ids, so players.json supplies the names
+        const [list, recent] = await Promise.all([fetchJson("players.json"), fetchJson("recent_games.json")]);
+        const names = new Map(list.players.map(p => [String(p.player_id), p.player_name]));
+        const nameOf = id => names.get(String(id)) || "Unknown";
+
+        const games = [...recent.games]
+          .sort((x, y) => String(y.date || "").localeCompare(String(x.date || "")) || (y.game_id || 0) - (x.game_id || 0))
+          .slice(0, RECENT_N);
+
+        if (!games.length) { showMessage("recent-status", "recent-table", "No games yet."); return; }
+
+        const tbody = document.getElementById("recent-body");
+        for (const g of games) {
+          const aWon = g.score_a > g.score_b;      // no ties in this league
+          const winner = aWon ? g.player_a_id : g.player_b_id;
+          const loser  = aWon ? g.player_b_id : g.player_a_id;
+          const hi = Math.max(g.score_a, g.score_b), lo = Math.min(g.score_a, g.score_b);
+          addRow(tbody, [fmtDate(g.date), nameOf(winner), `${hi}\u2013${lo}`, nameOf(loser)]);
+        }
+        document.getElementById("recent-table").hidden = false;
+      } catch (err) {
+        showMessage("recent-status", "recent-table", "Could not load recent games.");
+        console.error(err);
+      }
+    }
+
+    loadTop();
+    loadRecent();
+  </script>
 </body>
 </html>

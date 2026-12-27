@@ -3,118 +3,311 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Shuffleboard Savant - Leaderboard</title>
+  <title>Shuffleboard Savant - Player</title>
   <link rel="stylesheet" href="styles.css">
+  <style>
+    /* page-specific layout only; shared look comes from styles.css */
+    [hidden] { display: none !important; }
+    .player-grid { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 1.5rem; align-items: start; margin-top: 1rem; }
+    .player-main, .player-chart { min-width: 0; }
+    .player-main h1, .player-chart h2 { margin-top: 0; }   /* both columns start at the same height */
+    .player-grid table { width: 100%; }
+
+    #spray-legend { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem; }
+    .legend-item { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.2rem 0.6rem;
+                   border: 1px solid #ccc; border-radius: 999px; background: none;
+                   font: inherit; font-size: 0.85rem; cursor: pointer; }
+    .legend-item[aria-pressed="false"] { opacity: 0.4; }
+    .legend-swatch { width: 10px; height: 10px; border-radius: 50%; }
+    /* The board is long and narrow, so the chart is sized by height and the width follows its shape */
+    #spray-chart svg { height: 720px; width: auto; max-width: 100%; display: block; margin: 0 auto; }
+
+    @media (max-width: 800px) { .player-grid { grid-template-columns: 1fr; } }
+  </style>
 </head>
 <body>
   <div id="site-header"></div>
-<main>
 
-  <label for>Player:</label>
-  <select id="player-select">
-    <option value="">Choose a player...</option>
-  </select>
-  <h1 id="player-name">Loading...</h1>
-  <p id="player-bio"></p>
-  <p id="player-meta"></p>
-  <p id="player-home-state"></p>
-  <p id="player-home-country"></p>
-  <table>
-    <thead><tr><th>Stat</th><th>Value</th></tr></thead>
-    <tbody id="stats-body"></tbody>
-  </table>
-</main>
-<div id="site-footer"></div>
-<script src="include.js"></script>
-<div id="site-header"></div>
-<main>
+  <main>
+    <label for="player-select">Player:</label>
+    <select id="player-select">
+      <option value="">Choose a player...</option>
+    </select>
 
-  <table id="stats-table" hidden>
-    <thead><tr><th>Stat</th><th>Value</th></tr></thead>
-    <tbody id="stats-body"></tbody>
-  </table>
-</main>
-<div id="site-footer"></div>
-<script src="include.js"></script>
-<script>
-  async function fetchJson(url) {
-    const res = await fetch(url, { cache: "no-cache" });
-    if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
-    return res.json();
-  }
+    <div class="player-grid">
+      <!-- Left: player info with the advanced stats table directly beneath it -->
+      <div class="player-main">
+        <h1 id="player-name">Loading...</h1>
+        <p id="player-bio"></p>
+        <p id="player-home-state"></p>
+        <p id="player-home-country"></p>
 
-  async function init() {
-    const nameEl = document.getElementById("player-name");
-    const id = new URLSearchParams(location.search).get("id");
+        <section>
+          <h2>Advanced stats</h2>
+          <table id="stats-table" hidden>
+            <thead><tr><th>Stat</th><th>Value</th></tr></thead>
+            <tbody id="stats-body"></tbody>
+          </table>
+          <p id="no-stats" hidden>No advanced stats yet.</p>
+        </section>
+      </div>
 
-    // Only accept a plain number so the URL can't steer the fetch elsewhere
-    if (!/^\d+$/.test(id || "")) { nameEl.textContent = "Player not found"; return; }
+      <!-- Right: the spray chart, alongside all of the above -->
+      <section class="player-chart">
+        <h2>Spray chart</h2>
+        <div id="spray-legend"></div>
+        <div id="spray-chart"></div>
+        <p id="no-spray" hidden>No toss data yet.</p>
+      </section>
+    </div>
+  </main>
 
-    try {
-      const [list, detail] = await Promise.all([
-        fetchJson("players.json"),
-        fetchJson(`player-data/${id}.json`).catch(() => null),  // stats file is optional
-      ]);
+  <div id="site-footer"></div>
+  <script src="include.js"></script>
+  <script>
+    // ---------- settings you may want to tweak ----------
+    const HIDDEN_KEYS = new Set(["player_id", "player_name", "name"]);  // never shown as stat rows
+    // Friendly labels. Any stat not listed is still shown, prettified (p1_perc -> "P1 %").
+    const STAT_LABELS = {
+      games: "Games",
+      tosses: "Tosses",
+      net_points_per_shot: "Net Points per Shot",
+      score_perc: "Score %",
+    };
+    // Spray chart colors. Results not listed here get the next color from PALETTE
+    // (colorblind-friendly). Example override: { p3: "#009E73" }
+    const RESULT_COLORS = {};
+    const PALETTE = ["#0072B2", "#E69F00", "#009E73", "#D55E00", "#CC79A7", "#56B4E9", "#F0E442", "#444444"];
+    const DOT_RADIUS = 0.6;  // dot radius in board units (inches). A real puck is about 1.25 in
+    // y runs down the page from 0. With the default (false) the scoring end of the board is at the TOP
+    // (y = 0). Set to true if your pipeline measures y from the other end.
+    const FLIP_Y = true;
+    // -----------------------------------------------------
 
-      const p = list.players.find(x => String(x.player_id) === id);
-      if (!p) { nameEl.textContent = "Player not found"; return; }
+    const SVG_NS = "http://www.w3.org/2000/svg";
 
-      // Profile: from players.json
-      document.title = `${p.player_name} - Shuffleboard Savant`;
-      nameEl.textContent = p.player_name;
+    async function fetchJson(url) {
+      const res = await fetch(url, { cache: "no-cache" });
+      if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+      return res.json();
+    }
 
-      const place = [p.player_home_state, p.player_home_country].filter(Boolean).join(", ");
-      
-      // document.getElementById("player-meta").textContent = place ? `From ${place}` : "";
-      document.getElementById("player-home-state").textContent = place ? `Home State: ${p.player_home_state}` : "";
-      document.getElementById("player-home-country").textContent = place ? `Home Country: ${p.player_home_country}` : "";
+    // Optional files: if one is missing, that part of the page is just empty (see the console)
+    async function optionalJson(url, fallback) {
+      try { return await fetchJson(url); }
+      catch (e) { console.warn(e.message); return fallback; }
+    }
 
+    function setText(id, text) {
+      const el = document.getElementById(id);
+      el.textContent = text;
+      el.hidden = !text;
+    }
 
-      const bioEl = document.getElementById("player-bio");
-      if (p.bio) bioEl.textContent = p.bio;
-      else bioEl.hidden = true;
+    // "2026-12-04" -> local date (avoids the off-by-one-day shift of new Date("2026-12-04"))
+    function fmtDate(s) {
+      if (!s) return "";
+      const [y, m, d] = String(s).slice(0, 10).split("-").map(Number);
+      return new Date(y, m - 1, d).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+    }
 
-      // Stats: from player-data/<id>.json
-      const entries = Object.entries((detail && detail.stats) || {});
-      if (entries.length) {
-        const body = document.getElementById("stats-body");
-        for (const [label, value] of entries) {
-          const tr = document.createElement("tr");
-          for (const text of [label, value]) {
-            const td = document.createElement("td");
-            td.textContent = text;
-            tr.appendChild(td);
-          }
-          body.appendChild(tr);
+    function prettyLabel(key) {
+      if (STAT_LABELS[key]) return STAT_LABELS[key];
+      const label = key.replace(/_perc$/, "").replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+      return key.endsWith("_perc") ? label + " %" : label;
+    }
+
+    function fmtValue(key, v) {
+      if (v === null || v === undefined) return "\u2013";
+      if (typeof v === "number" && key.endsWith("_perc")) return (v * 100).toFixed(1) + "%";  // 0.8 -> 80.0%
+      if (typeof v === "number" && !Number.isInteger(v)) return v.toFixed(2);
+      return String(v);
+    }
+
+    // ---------- advanced stats table ----------
+
+    // Find this player's row in advanced_leaderboard.json. Best: rows have player_id. Fallback: match the
+    // row's "name" to the full name, or to the first name when exactly one player has that first name.
+    function findStats(adv, player, allPlayers) {
+      const rows = adv.players || [];
+      const byId = rows.find(r => r.player_id !== undefined && String(r.player_id) === String(player.player_id));
+      if (byId) return byId;
+      const full = player.player_name.trim().toLowerCase();
+      const byFull = rows.find(r => r.name && r.name.trim().toLowerCase() === full);
+      if (byFull) return byFull;
+      const first = full.split(" ")[0];
+      const sameFirst = allPlayers.filter(x => x.player_name.trim().toLowerCase().split(" ")[0] === first);
+      return sameFirst.length === 1 ? rows.find(r => r.name && r.name.trim().toLowerCase() === first) : undefined;
+    }
+
+    function fillStats(row) {
+      const tbody = document.getElementById("stats-body");
+      tbody.replaceChildren();
+      const entries = row ? Object.entries(row).filter(([k]) => !HIDDEN_KEYS.has(k)) : [];
+      document.getElementById("stats-table").hidden = !entries.length;
+      document.getElementById("no-stats").hidden = entries.length > 0;
+      for (const [key, value] of entries) {
+        const tr = document.createElement("tr");
+        for (const text of [prettyLabel(key), fmtValue(key, value)]) {
+          const td = document.createElement("td");
+          td.textContent = text;          // textContent avoids HTML injection
+          tr.appendChild(td);
         }
-        document.getElementById("stats-table").hidden = false;
+        tbody.appendChild(tr);
       }
-    } catch (err) {
-      nameEl.textContent = "Player not found";
-      console.error(err);
     }
-  }
-  async function loadPlayers() {
-    const res = await fetch("players.json", { cache: "no-cache" });
-    const data = await res.json();
-    const select = document.getElementById("player-select");
 
-    for (const p of data.players) {          // the list is inside "players"
-      const opt = document.createElement("option");
-      opt.value = p.player_id;
-      opt.textContent = p.player_name;       // you could add the state: `${p.player_name} (${p.player_home_state})`
-      select.appendChild(opt);
+    // ---------- spray chart ----------
+
+    function svgEl(name, attrs = {}) {
+      const el = document.createElementNS(SVG_NS, name);
+      for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+      return el;
     }
-  }
 
-  document.getElementById("player-select").addEventListener("change", (e) => {
-    if (e.target.value) {
-      window.location.href = "player.html?id=" + encodeURIComponent(e.target.value);
+    function drawSpray(data) {
+      const chartEl = document.getElementById("spray-chart");
+      const legendEl = document.getElementById("spray-legend");
+      const noSpray = document.getElementById("no-spray");
+      chartEl.replaceChildren();
+      legendEl.replaceChildren();
+
+      const board = data && data.board;
+      const tosses = ((data && data.tosses) || [])
+        .map(t => ({ ...t, x: Number(t.x), y: Number(t.y) }))
+        .filter(t => Number.isFinite(t.x) && Number.isFinite(t.y));
+      if (!board || !(board.width > 0 && board.length > 0) || !tosses.length) { noSpray.hidden = false; return; }
+      noSpray.hidden = true;
+
+      // x runs 0..W across the board, y runs 0..L along its length (the long side is drawn up and down)
+      const W = board.width, L = board.length;
+      const py = y => (FLIP_Y ? L - y : y);      // where a y value lands on the page
+
+      const svg = svgEl("svg", {
+        viewBox: `0 0 ${W} ${L}`,
+        role: "img",
+        "aria-label": `Spray chart of ${tosses.length} tosses`,
+      });
+
+      // The board
+      svg.appendChild(svgEl("rect", {
+        x: 0, y: 0, width: W, height: L,
+        fill: "#f4efe1", stroke: "#8a7f66", "stroke-width": 0.2,
+      }));
+
+      // Scoring zones: labeled dashed bands across the board's width
+      const fs = W * 0.12;
+      for (const z of data.zones || []) {
+        const top = Math.min(py(z.y_min), py(z.y_max));
+        const height = Math.abs(z.y_max - z.y_min);
+        svg.appendChild(svgEl("rect", {
+          x: 0, y: top, width: W, height,
+          fill: "none", stroke: "#8a7f66", "stroke-width": 0.15, "stroke-dasharray": "0.8 0.8",
+        }));
+        const label = svgEl("text", {
+          x: W / 2, y: top + height / 2 + fs * 0.35,
+          "text-anchor": "middle", "font-size": fs, fill: "#8a7f66",
+        });
+        label.textContent = z.label;
+        svg.appendChild(label);
+      }
+
+      // One color per result type
+      const results = [...new Set(tosses.map(t => t.result || "unknown"))].sort();
+      const color = Object.fromEntries(results.map((r, i) => [r, RESULT_COLORS[r] || PALETTE[i % PALETTE.length]]));
+      const counts = {};
+      for (const t of tosses) counts[t.result || "unknown"] = (counts[t.result || "unknown"] || 0) + 1;
+
+      const off = new Set();            // results the viewer has switched off in the legend
+      const dots = svgEl("g");
+      svg.appendChild(dots);
+
+      function renderDots() {
+        dots.replaceChildren();
+        for (const t of tosses) {
+          const r = t.result || "unknown";
+          if (off.has(r)) continue;
+          const dot = svgEl("circle", { cx: t.x, cy: py(t.y), r: DOT_RADIUS, fill: color[r], "fill-opacity": 0.6 });
+          const tip = svgEl("title");     // native hover tooltip
+          tip.textContent = [r.toUpperCase(), fmtDate(t.date)].filter(Boolean).join(" \u00b7 ");
+          dot.appendChild(tip);
+          dots.appendChild(dot);
+        }
+      }
+
+      // Clickable legend: click a result to hide or show it
+      for (const r of results) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "legend-item";
+        btn.setAttribute("aria-pressed", "true");
+        const sw = document.createElement("span");
+        sw.className = "legend-swatch";
+        sw.style.background = color[r];
+        btn.appendChild(sw);
+        btn.appendChild(document.createTextNode(`${r.toUpperCase()} (${counts[r]})`));
+        btn.addEventListener("click", () => {
+          if (off.has(r)) off.delete(r); else off.add(r);
+          btn.setAttribute("aria-pressed", String(!off.has(r)));
+          renderDots();
+        });
+        legendEl.appendChild(btn);
+      }
+
+      renderDots();
+      chartEl.appendChild(svg);
     }
-  });
 
-  loadPlayers();
-  init();
-</script>
+    // ---------- page setup ----------
+
+    document.getElementById("player-select").addEventListener("change", (e) => {
+      if (e.target.value) window.location.href = "player.html?id=" + encodeURIComponent(e.target.value);
+    });
+
+    async function init() {
+      const nameEl = document.getElementById("player-name");
+      const select = document.getElementById("player-select");
+      const id = new URLSearchParams(location.search).get("id");
+
+      try {
+        // Required: the player list fills the dropdown and the profile
+        const list = await fetchJson("players.json");
+        const players = [...list.players].sort((a, b) => a.player_name.localeCompare(b.player_name));
+        for (const p of players) {
+          const opt = document.createElement("option");
+          opt.value = p.player_id;
+          opt.textContent = p.player_name;
+          select.appendChild(opt);
+        }
+
+        if (!id) { nameEl.textContent = "Choose a player"; return; }
+        // Only accept a plain number so the URL can't steer the fetch elsewhere
+        if (!/^\d+$/.test(id)) { nameEl.textContent = "Player not found"; return; }
+        select.value = id;
+
+        const p = players.find(x => String(x.player_id) === id);
+        if (!p) { nameEl.textContent = "Player not found"; return; }
+
+        // Profile: from players.json
+        document.title = `${p.player_name} - Shuffleboard Savant`;
+        nameEl.textContent = p.player_name;
+        setText("player-bio", p.bio || "");
+        setText("player-home-state", p.player_home_state ? `Home State: ${p.player_home_state}` : "");
+        setText("player-home-country", p.player_home_country ? `Home Country: ${p.player_home_country}` : "");
+
+        // Optional: advanced stats row and this player's toss data
+        const [adv, detail] = await Promise.all([
+          optionalJson("advanced_leaderboard.json", { players: [] }),
+          optionalJson(`player-data/${id}.json`, null),
+        ]);
+        fillStats(findStats(adv, p, players));
+        drawSpray(detail);
+      } catch (err) {
+        nameEl.textContent = "Could not load player data";
+        console.error(err);
+      }
+    }
+    init();
+  </script>
 </body>
 </html>

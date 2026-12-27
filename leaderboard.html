@@ -34,6 +34,8 @@
       { key: "diff",   label: "Diff" },
       { key: "pf_g",   label: "PF/G" },
       { key: "pa_g",   label: "PA/G" },
+      { key: "last5", label: "Last 5" },
+      { key: "eligible", label: "Eligible"}
     ];
 
     let rows = [];
@@ -48,13 +50,15 @@
         losses: p.losses,
         pf: p.points_for,
         pa: p.points_against,
+        last5: p.last_5,
+        eligible: p.eligible === true,
         winPct: p.games ? p.wins / p.games : 0,
         diff: p.points_for - p.points_against,
         pf_g: p.games ? p.points_for / p.games : 0,
         pa_g: p.games ? p.points_for / p.games : 0
       }));
       // Default standing order: win %, then wins, then point differential
-      list.sort((a, b) => b.winPct - a.winPct || b.wins - a.wins || b.diff - a.diff);
+      list.sort((a, b) => Number(b.eligible) - Number(a.eligible) || b.winPct - a.winPct || b.wins - a.wins || b.diff - a.diff);
       list.forEach((r, i) => (r.rank = i + 1));
       return list;
     }
@@ -62,6 +66,7 @@
     function fmt(key, v) {
       if (key === "winPct") return v.toFixed(3).replace(/^0/, "");
       if (key === "diff") return v > 0 ? "+" + v : String(v);
+      if (key === "eligible") return v ? "\u2713" : "\u2717";   // check / X
       return String(v);
     }
 
@@ -70,7 +75,7 @@
       const shown = rows
         .filter(r => r.name.toLowerCase().includes(q))
         .sort((a, b) => {
-          const x = a[sortKey], y = b[sortKey];
+          const x = sortValue(a, sortKey), y = sortValue(b, sortKey);
           const c = typeof x === "string" ? x.localeCompare(y) : x - y;
           return c * sortDir;
         });
@@ -81,7 +86,9 @@
         const tr = document.createElement("tr");
         for (const col of COLUMNS) {
           const td = document.createElement("td");
-          td.textContent = fmt(col.key, r[col.key]); // textContent avoids HTML injection
+          if (col.key === "eligible") td.className = r.eligible ? "yes" : "no";
+          if (col.key === "last5") td.appendChild(formBadges(r.last5));
+          else td.textContent = fmt(col.key, r[col.key]); // textContent avoids HTML injection
           tr.appendChild(td);
         }
         tbody.appendChild(tr);
@@ -123,6 +130,34 @@
         console.error(err);
       }
     }
+
+    const FORM_LENGTH = 5;
+
+    function formBadges(form) {
+      const wrap = document.createElement("span");
+      wrap.className = "form";
+      wrap.setAttribute("role", "img");
+      wrap.setAttribute("aria-label", form
+        ? `Last ${form.length} games, oldest to newest: ` + [...form].map(c => (c === "W" ? "win" : "loss")).join(", ")
+        : "No games yet");
+      // Pad on the left so the newest game always sits in the rightmost slot
+      for (let i = form.length; i < FORM_LENGTH; i++) {
+        const empty = document.createElement("span");
+        empty.className = "form-badge empty";
+        wrap.appendChild(empty);
+      }
+      for (const c of form) {
+        const b = document.createElement("span");
+        b.className = "form-badge " + (c === "W" ? "win" : "loss");
+        b.textContent = c;               // the letter means color isn't the only signal
+        wrap.appendChild(b);
+  }
+  return wrap;
+}
+
+// Sort the Last 5 column by number of wins instead of alphabetically
+const sortValue = (r, key) => (key === "last5" ? r.last5Wins : r[key]);
+
     init();
   </script>
 

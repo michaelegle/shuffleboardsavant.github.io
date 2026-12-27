@@ -1,9 +1,9 @@
 {
   "updated": "2026-12-02T17:50:00-06:00",
   "players": [
-    {"name": "Michael", "games": 2, "wins": 1, "losses": 1, "points_for": 10, "points_against": 8},
-    {"name": "Josh", "games": 2, "wins": 1, "losses": 1, "points_for": 8, "points_against": 10},
-    {"name": "Andy", "games": 2, "wins": 1, "losses": 1, "points_for": 12, "points_against": 12},
-    {"name": "Christina", "games": 0,  "wins": 0, "losses": 0, "points_for": 0, "points_against": 0}
+    {"name": "Michael", "games": 2, "wins": 1, "losses": 1, "points_for": 10, "points_against": 8, "last_5": "WLWWW", "eligible": true},
+    {"name": "Josh", "games": 2, "wins": 1, "losses": 1, "points_for": 8, "points_against": 10, "last_5": "LLWLW", "eligible": true},
+    {"name": "Andy", "games": 2, "wins": 1, "losses": 1, "points_for": 12, "points_against": 12, "last_5": "WLLWW", "eligible": true},
+    {"name": "Christina", "games": 0,  "wins": 0, "losses": 0, "points_for": 0, "points_against": 0, "last_5": "WLL", "eligible": false}
   ]
 }

@@ -1,3 +1,5 @@
+@import url("https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;600&display=swap");
+
 :root {
   --bg: #ffffff;
   --text: #1a1a1a;
@@ -6,7 +8,9 @@
   --accent: #1f5aa0;
   --surface: #f6f7f9;
   --radius: 8px;
-  --font: "Andale Mono", Menlo, Consolas, "Courier New", monospace;
+  --font-body:    "Inter", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-heading:    "Inter", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-data:    "Andale Mono", Menlo, Consolas, "Courier New", monospace;
 }
 * { box-sizing: border-box; }
 
@@ -24,9 +28,17 @@ h1, h2, h3 { line-height: 1.2; margin: 1.5rem 0 0.75rem; }
 a { color: var(--accent); }
 
 
+body { font-family: var(--font-body); }
+h1, h2, h3, nav a { font-family: var(--font-heading); }
+th { font-family: var(--font-heading); }   /* column headers */
+td { font-family: var(--font-data); }      /* the data itself */
+.tile, .axis { font-family: var(--font-data); }
+
+/* Form controls ignore the page font unless told to inherit */
+button, input, select, textarea { font: inherit; }
 nav { display: flex; gap: 1.25rem; flex-wrap: wrap; padding: 1rem 0;
       border-bottom: 1px solid var(--border); margin-bottom: 1.5rem; }
-nav a { text-decoration: none; font-weight: 600; color: var(--text); }
+nav a { text-decoration: none; font-weight: 600; color: var(--text); font-size: clamp(0.8rem, 2.5vw, 1rem);}
 nav a:hover, nav a[aria-current="page"] { color: var(--accent); }
 footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--border);
          color: var(--muted); font-size: 0.85rem; }
@@ -36,3 +48,17 @@ th, td, tr { padding: 0.6rem 0.8rem; border-bottom: 1px solid var(--border); tex
   vertical-align: middle;}
 th { background: var(--surface); text-align: middle; }
 tbody tr:hover { background: var(--surface); }
+
+.banner-link { display: block; }
+.banner { display: block; width: 100%; height: auto; }
+
+.form { display: inline-flex; gap: 4px; vertical-align: middle; }
+.form-badge { width: 22px; height: 22px; border-radius: 50%; display: inline-flex;
+              align-items: center; justify-content: center;
+              font-size: 0.7rem; font-weight: 700; color: #fff; }
+.form-badge.win   { background: #2e9e5b; }
+.form-badge.loss  { background: #d64545; }
+.form-badge.empty { border: 1px dashed #bbb; }   /* not enough games yet */
+
+td.yes { color: #2e9e5b; font-weight: 700; }
+td.no  { color: #d64545; font-weight: 700; }
